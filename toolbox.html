@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus Room</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #06070d;
+    min-height: 100vh;
+    overflow-x: hidden;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  canvas {
+    position: fixed;
+    top: 0; left: 0;
+    z-index: 0;
+  }
+
+  .card {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+    color: #eafcff;
+    max-width: 380px;
+    width: 100%;
+  }
+
+  .back {
+    display: inline-block;
+    color: #7d8aa3;
+    text-decoration: none;
+    font-size: 0.85rem;
+    letter-spacing: 0.5px;
+    margin-bottom: 22px;
+    transition: color 0.2s ease;
+  }
+  .back:hover { color: #5ee7ff; }
+
+  h1 {
+    font-family: 'Courier New', monospace;
+    font-size: clamp(1.4rem, 5vw, 1.9rem);
+    letter-spacing: 2px;
+    text-shadow: 0 0 6px #5ee7ff, 0 0 18px #5ee7ff88;
+    margin-bottom: 6px;
+  }
+
+  .mode-label {
+    color: #7d8aa3;
+    font-size: 0.85rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 28px;
+  }
+
+  .ring-wrap {
+    position: relative;
+    width: 240px;
+    height: 240px;
+    margin: 0 auto 30px;
+  }
+
+  svg { transform: rotate(-90deg); }
+
+  .ring-bg { fill: none; stroke: #1b2030; stroke-width: 10; }
+  .ring-fg {
+    fill: none;
+    stroke: url(#grad);
+    stroke-width: 10;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 1s linear;
+    filter: drop-shadow(0 0 6px #5ee7ffaa);
+  }
+
+  .time {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 2.6rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .modes {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 26px;
+  }
+
+  .mode-btn {
+    background: transparent;
+    border: 1px solid #2a3145;
+    color: #7d8aa3;
+    padding: 8px 16px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .mode-btn.active {
+    border-color: #5ee7ff;
+    color: #eafcff;
+    box-shadow: 0 0 10px #5ee7ff55;
+  }
+
+  .controls {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+
+  .btn {
+    padding: 12px 26px;
+    border-radius: 30px;
+    border: 1px solid #5ee7ff;
+    background: transparent;
+    color: #eafcff;
+    font-size: 0.9rem;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .btn:hover { background: #5ee7ff; color: #06070d; }
+  .btn.secondary { border-color: #7a5cff; }
+  .btn.secondary:hover { background: #7a5cff; color: #06070d; }
+
+  .sessions {
+    color: #7d8aa3;
+    font-size: 0.85rem;
+    letter-spacing: 0.5px;
+  }
+
+  .sessions span { color: #5ee7ff; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<canvas id="sky"></canvas>
+
+<div class="card">
+  <a class="back" href="index.html">← back to constellation</a>
+  <h1>Focus Room</h1>
+  <div class="mode-label" id="modeLabel">Deep Work</div>
+
+  <div class="ring-wrap">
+    <svg width="240" height="240">
+      <defs>
+        <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#5ee7ff"/>
+          <stop offset="100%" stop-color="#7a5cff"/>
+        </linearGradient>
+      </defs>
+      <circle class="ring-bg" cx="120" cy="120" r="105"></circle>
+      <circle class="ring-fg" id="ring" cx="120" cy="120" r="105"></circle>
+    </svg>
+    <div class="time" id="time">25:00</div>
+  </div>
+
+  <div class="modes">
+    <button class="mode-btn active" data-mins="25" data-label="Deep Work">Focus 25</button>
+    <button class="mode-btn" data-mins="5" data-label="Short Break">Break 5</button>
+    <button class="mode-btn" data-mins="15" data-label="Long Break">Break 15</button>
+  </div>
+
+  <div class="controls">
+    <button class="btn" id="startPause">Start</button>
+    <button class="btn secondary" id="reset">Reset</button>
+  </div>
+
+  <div class="sessions">Sessions completed: <span id="count">0</span></div>
+</div>
+
+<script>
+  // ---------- Particle background (lighter than the landing page) ----------
+  const canvas = document.getElementById('sky');
+  const ctx = canvas.getContext('2d');
+  let w, h;
+  function resize() { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const COUNT = 55;
+  const particles = [];
+  class Particle {
+    constructor() {
+      this.x = Math.random() * w;
+      this.y = Math.random() * h;
+      this.vx = (Math.random() - 0.5) * 0.25;
+      this.vy = (Math.random() - 0.5) * 0.25;
+      this.r = Math.random() * 1.4 + 0.5;
+    }
+    update() {
+      this.x += this.vx; this.y += this.vy;
+      if (this.x < 0 || this.x > w) this.vx *= -1;
+      if (this.y < 0 || this.y > h) this.vy *= -1;
+    }
+    draw() {
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+      ctx.fillStyle = '#9be8ff88';
+      ctx.fill();
+    }
+  }
+  for (let i = 0; i < COUNT; i++) particles.push(new Particle());
+
+  function connect() {
+    for (let i = 0; i < COUNT; i++) {
+      for (let j = i + 1; j < COUNT; j++) {
+        const dx = particles[i].x - particles[j].x, dy = particles[i].y - particles[j].y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 100) {
+          ctx.beginPath();
+          ctx.strokeStyle = `rgba(122, 92, 255, ${(1 - dist / 100) * 0.5})`;
+          ctx.lineWidth = 0.5;
+          ctx.moveTo(particles[i].x, particles[i].y);
+          ctx.lineTo(particles[j].x, particles[j].y);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+  function animate() {
+    ctx.clearRect(0, 0, w, h);
+    particles.forEach(p => { p.update(); p.draw(); });
+    connect();
+    requestAnimationFrame(animate);
+  }
+  animate();
+
+  // ---------- Focus timer logic ----------
+  const ring = document.getElementById('ring');
+  const timeEl = document.getElementById('time');
+  const modeLabel = document.getElementById('modeLabel');
+  const startPauseBtn = document.getElementById('startPause');
+  const resetBtn = document.getElementById('reset');
+  const countEl = document.getElementById('count');
+  const modeButtons = document.querySelectorAll('.mode-btn');
+
+  const RADIUS = 105;
+  const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+  ring.style.strokeDasharray = CIRCUMFERENCE;
+
+  let totalSeconds = 25 * 60;
+  let remaining = totalSeconds;
+  let running = false;
+  let timerId = null;
+  let sessions = 0;
+
+  function updateDisplay() {
+    const m = Math.floor(remaining / 60).toString().padStart(2, '0');
+    const s = (remaining % 60).toString().padStart(2, '0');
+    timeEl.textContent = `${m}:${s}`;
+    const progress = remaining / totalSeconds;
+    ring.style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
+  }
+
+  function tick() {
+    if (remaining > 0) {
+      remaining--;
+      updateDisplay();
+    } else {
+      clearInterval(timerId);
+      running = false;
+      startPauseBtn.textContent = 'Start';
+      sessions++;
+      countEl.textContent = sessions;
+      document.title = '✅ Time\'s up! — Focus Room';
+    }
+  }
+
+  startPauseBtn.addEventListener('click', () => {
+    if (running) {
+      clearInterval(timerId);
+      running = false;
+      startPauseBtn.textContent = 'Start';
+    } else {
+      running = true;
+      startPauseBtn.textContent = 'Pause';
+      timerId = setInterval(tick, 1000);
+    }
+  });
+
+  resetBtn.addEventListener('click', () => {
+    clearInterval(timerId);
+    running = false;
+    startPauseBtn.textContent = 'Start';
+    remaining = totalSeconds;
+    updateDisplay();
+  });
+
+  modeButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      modeButtons.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      clearInterval(timerId);
+      running = false;
+      startPauseBtn.textContent = 'Start';
+      totalSeconds = parseInt(btn.dataset.mins) * 60;
+      remaining = totalSeconds;
+      modeLabel.textContent = btn.dataset.label;
+      updateDisplay();
+    });
+  });
+
+  updateDisplay();
+</script>
+
+</body>
+</html>
